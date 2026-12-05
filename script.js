@@ -15,10 +15,10 @@ let connections = {};
 let deck = [];
 
 let gameState = {
-    p1: null,
-    p2: null,
-    spectators: [],
-    turn: null,
+    p1: null, // { id, name, hand: [], stood: false, wins: 0 }
+    p2: null, // { id, name, hand: [], stood: false, wins: 0 }
+    spectators: [], // [{ id, name, wins: 0 }]
+    turn: null, // 'p1' | 'p2'
     gameOver: true,
     message: '도전자가 입장하기를 기다리고 있습니다...'
 };
@@ -30,7 +30,10 @@ const lobbyStatus = document.getElementById('lobby-status');
 const btnHit = document.getElementById('btn-hit');
 const btnStand = document.getElementById('btn-stand');
 const btnStart = document.getElementById('btn-start');
-const btnSwap = document.getElementById('btn-swap');
+const hostMatchPanel = document.getElementById('host-match-panel');
+const selectP1 = document.getElementById('select-p1');
+const selectP2 = document.getElementById('select-p2');
+const btnApplyMatch = document.getElementById('btn-apply-match');
 
 function generateRoomCode() {
     return Math.random().toString(36).substring(2, 8).toUpperCase();
@@ -105,7 +108,7 @@ document.getElementById('btn-join-room').addEventListener('click', () => {
                 gameState = data.state;
                 renderState();
             } else if (data.type === 'ROOM_FULL') {
-                alert('방 정원(플레이어 2명 + 관전자 4명)이 가득 찼습니다.');
+                alert('방 정원(최대 6명)이 가득 찼습니다.');
                 location.reload();
             }
         });
@@ -134,12 +137,22 @@ document.getElementById('btn-copy-code').addEventListener('click', () => {
     alert(`방 코드 [${code}]가 복사되었습니다!`);
 });
 
+function getAllParticipants() {
+    const list = [];
+    if (gameState.p1) list.push({ id: gameState.p1.id, name: gameState.p1.name, wins: gameState.p1.wins || 0 });
+    if (gameState.p2) list.push({ id: gameState.p2.id, name: gameState.p2.name, wins: gameState.p2.wins || 0 });
+    gameState.spectators.forEach(s => {
+        list.push({ id: s.id, name: s.name, wins: s.wins || 0 });
+    });
+    return list;
+}
+
 // [호스트 전용] 클라이언트 메시지 처리
 function handleHostReceiveData(conn, data) {
     const senderId = conn.peer;
 
     if (data.type === 'JOIN') {
-        const currentCount = (gameState.p1 ? 1 : 0) + (gameState.p2 ? 1 : 0) + gameState.spectators.length;
+        const currentCount = getAllParticipants().length;
         if (currentCount >= 6) {
             conn.send({ type: 'ROOM_FULL' });
             setTimeout(() => conn.close(), 300);
@@ -148,19 +161,22 @@ function handleHostReceiveData(conn, data) {
 
         connections[senderId] = { conn, nickname: data.nickname };
 
-        if (!gameState.p2) {
+        if (!gameState.p1) {
+            gameState.p1 = { id: senderId, name: data.nickname, hand: [], stood: false, wins: 0 };
+        } else if (!gameState.p2) {
             gameState.p2 = { id: senderId, name: data.nickname, hand: [], stood: false, wins: 0 };
             gameState.message = `${data.nickname}님이 도전자로 입장했습니다! 방장이 게임을 시작할 수 있습니다.`;
         } else {
-            gameState.spectators.push({ id: senderId, name: data.nickname });
+            gameState.spectators.push({ id: senderId, name: data.nickname, wins: 0 });
             gameState.message = `${data.nickname}님이 관전자로 입장했습니다.`;
         }
         broadcastState();
     }
 
     if (data.type === 'ACTION') {
+        if (gameState.gameOver) return;
         const activePlayer = gameState.turn === 'p1' ? gameState.p1 : gameState.p2;
-        if (!activePlayer || activePlayer.id !== senderId || gameState.gameOver) return;
+        if (!activePlayer || activePlayer.id !== senderId) return;
 
         if (data.action === 'HIT') processHit(gameState.turn);
         if (data.action === 'STAND') processStand(gameState.turn);
@@ -171,16 +187,16 @@ function handleHostReceiveData(conn, data) {
 function handleParticipantLeave(peerId) {
     delete connections[peerId];
 
-    if (gameState.p2 && gameState.p2.id === peerId) {
+    if (gameState.p1 && gameState.p1.id === peerId) {
+        gameState.p1 = null;
+        gameState.gameOver = true;
+        gameState.turn = null;
+        gameState.message = 'Player 1이 퇴장했습니다. 방장이 대진을 다시 설정해주세요.';
+    } else if (gameState.p2 && gameState.p2.id === peerId) {
         gameState.p2 = null;
         gameState.gameOver = true;
-        if (gameState.spectators.length > 0) {
-            const nextPlayer = gameState.spectators.shift();
-            gameState.p2 = { id: nextPlayer.id, name: nextPlayer.name, hand: [], stood: false, wins: 0 };
-            gameState.message = `상대가 퇴장하여 관전자 [${nextPlayer.name}]님이 도전자가 되었습니다!`;
-        } else {
-            gameState.message = '상대방이 퇴장했습니다. 새로운 도전자를 기다립니다...';
-        }
+        gameState.turn = null;
+        gameState.message = 'Player 2가 퇴장했습니다. 대진을 설정하거나 도전자를 기다려주세요.';
     } else {
         gameState.spectators = gameState.spectators.filter(s => s.id !== peerId);
     }
@@ -196,11 +212,39 @@ function broadcastState() {
     });
 }
 
+// [호스트 전용] 대진표(선수) 변경 적용
+btnApplyMatch.addEventListener('click', () => {
+    if (!isHost || !gameState.gameOver) return;
+
+    const chosenP1Id = selectP1.value;
+    const chosenP2Id = selectP2.value;
+
+    if (!chosenP1Id || !chosenP2Id || chosenP1Id === chosenP2Id) {
+        alert('서로 다른 두 명의 플레이어를 선택해주세요!');
+        return;
+    }
+
+    const allUsers = getAllParticipants();
+    const p1User = allUsers.find(u => u.id === chosenP1Id);
+    const p2User = allUsers.find(u => u.id === chosenP2Id);
+
+    if (!p1User || !p2User) return;
+
+    gameState.p1 = { id: p1User.id, name: p1User.name, hand: [], stood: false, wins: p1User.wins };
+    gameState.p2 = { id: p2User.id, name: p2User.name, hand: [], stood: false, wins: p2User.wins };
+    gameState.spectators = allUsers
+        .filter(u => u.id !== chosenP1Id && u.id !== chosenP2Id)
+        .map(u => ({ id: u.id, name: u.name, wins: u.wins }));
+
+    gameState.message = `대진 변경 완료! [${p1User.name}] VS [${p2User.name}] — 새 게임을 시작하세요.`;
+    broadcastState();
+});
+
 function createDeck() {
     const newDeck = [];
     for (let suit of SUITS) {
         for (let value of VALUES) {
-            newDeck.push({ suit: suit.symbol, color: suit.color, value });
+            newDeck.push({ suit: suit.symbol, color: suit.color, value: String(value) });
         }
     }
     for (let i = newDeck.length - 1; i > 0; i--) {
@@ -210,23 +254,36 @@ function createDeck() {
     return newDeck;
 }
 
+// 점수 계산: A는 11로 시작하되 21 초과 시 11 -> 1로만 보정하고, A가 없거나 1로 줄여도 21 초과면 초과 점수 그대로 유지
 function calculateScore(hand) {
-    let score = 0;
+    if (!Array.isArray(hand) || hand.length === 0) return 0;
+
+    let total = 0;
     let aceCount = 0;
-    for (let card of hand) {
-        if (card.value === 'A') { aceCount++; score += 11; }
-        else if (['K', 'Q', 'J'].includes(card.value)) { score += 10; }
-        else { score += parseInt(card.value, 10); }
+
+    for (const card of hand) {
+        const val = String(card.value).toUpperCase();
+        if (val === 'A') {
+            aceCount += 1;
+            total += 11;
+        } else if (val === 'K' || val === 'Q' || val === 'J') {
+            total += 10;
+        } else {
+            total += Number(val);
+        }
     }
-    while (score > 21 && aceCount > 0) {
-        score -= 10;
-        aceCount--;
+
+    while (total > 21 && aceCount > 0) {
+        total -= 10;
+        aceCount -= 1;
     }
-    return score;
+
+    return total;
 }
 
+// 새 게임 시작 (각 1장씩 배분 후 p1부터 번갈아 진행)
 btnStart.addEventListener('click', () => {
-    if (!isHost || !gameState.p2) return;
+    if (!isHost || !gameState.p1 || !gameState.p2) return;
 
     deck = createDeck();
     gameState.p1.hand = [deck.pop()];
@@ -242,34 +299,31 @@ btnStart.addEventListener('click', () => {
     broadcastState();
 });
 
-btnSwap.addEventListener('click', () => {
-    if (!isHost || !gameState.gameOver || gameState.spectators.length === 0) return;
-
-    const nextChallenger = gameState.spectators.shift();
-    if (gameState.p2) {
-        gameState.spectators.push({ id: gameState.p2.id, name: gameState.p2.name });
-    }
-    gameState.p2 = { id: nextChallenger.id, name: nextChallenger.name, hand: [], stood: false, wins: 0 };
-    gameState.message = `선수 교대! [${nextChallenger.name}]님이 새로운 도전자로 출전합니다.`;
-    broadcastState();
-});
-
 btnHit.addEventListener('click', () => {
+    if (gameState.gameOver) return;
     if (isHost) {
-        if (gameState.turn === 'p1' && !gameState.gameOver) processHit('p1');
+        const activePlayer = gameState.turn === 'p1' ? gameState.p1 : gameState.p2;
+        if (activePlayer && activePlayer.id === myPeerId) {
+            processHit(gameState.turn);
+        }
     } else {
         hostConn.send({ type: 'ACTION', action: 'HIT' });
     }
 });
 
 btnStand.addEventListener('click', () => {
+    if (gameState.gameOver) return;
     if (isHost) {
-        if (gameState.turn === 'p1' && !gameState.gameOver) processStand('p1');
+        const activePlayer = gameState.turn === 'p1' ? gameState.p1 : gameState.p2;
+        if (activePlayer && activePlayer.id === myPeerId) {
+            processStand(gameState.turn);
+        }
     } else {
         hostConn.send({ type: 'ACTION', action: 'STAND' });
     }
 });
 
+// [호스트 전용] HIT 처리
 function processHit(playerKey) {
     const player = gameState[playerKey];
     const opponentKey = playerKey === 'p1' ? 'p2' : 'p1';
@@ -278,26 +332,26 @@ function processHit(playerKey) {
     player.hand.push(deck.pop());
     const score = calculateScore(player.hand);
 
+    // 21 초과 시 즉시 게임 종료(BUST)
     if (score > 21) {
         gameState.gameOver = true;
-        opponent.wins++;
-        gameState.message = `💥 [${player.name}] 21 초과 (BUST)! [${opponent.name}] 승리!`;
+        gameState.turn = null;
+        opponent.wins = (opponent.wins || 0) + 1;
+        gameState.message = `💥 [${player.name}] ${score}점 초과 (BUST)! [${opponent.name}] 승리!`;
         broadcastState();
         return;
-    }
-
-    if (score === 21) {
-        player.stood = true;
     }
 
     advanceTurn(playerKey);
 }
 
+// [호스트 전용] STAND 처리
 function processStand(playerKey) {
     gameState[playerKey].stood = true;
     advanceTurn(playerKey);
 }
 
+// [호스트 전용] 턴 진행 및 종료 판정 (두 플레이어 모두 STAND 시 멈춤 및 승패 확정)
 function advanceTurn(currentKey) {
     const p1 = gameState.p1;
     const p2 = gameState.p2;
@@ -306,15 +360,16 @@ function advanceTurn(currentKey) {
         const s1 = calculateScore(p1.hand);
         const s2 = calculateScore(p2.hand);
         gameState.gameOver = true;
+        gameState.turn = null;
 
         if (s1 > s2) {
-            p1.wins++;
-            gameState.message = `🏆 [${p1.name}] 승리! (${s1} vs ${s2})`;
+            p1.wins = (p1.wins || 0) + 1;
+            gameState.message = `⏹️ 양쪽 모두 STAND! [${p1.name}] 승리! (${s1} vs ${s2})`;
         } else if (s2 > s1) {
-            p2.wins++;
-            gameState.message = `🏆 [${p2.name}] 승리! (${s2} vs ${s1})`;
+            p2.wins = (p2.wins || 0) + 1;
+            gameState.message = `⏹️ 양쪽 모두 STAND! [${p2.name}] 승리! (${s2} vs ${s1})`;
         } else {
-            gameState.message = `🤝 무승부! (${s1} vs ${s2})`;
+            gameState.message = `⏹️ 양쪽 모두 STAND! 무승부! (${s1} vs ${s2})`;
         }
         broadcastState();
         return;
@@ -343,7 +398,6 @@ function renderCard(card, container) {
     container.appendChild(cardEl);
 }
 
-// 특정 플레이어 객체를 상단(top) 또는 하단(bottom) 슬롯에 그리는 헬퍼
 function renderPlayerSlot(slotPrefix, player, playerKey, isSelfSlot) {
     const nameEl = document.getElementById(`${slotPrefix}-name`);
     const scoreEl = document.getElementById(`${slotPrefix}-score`);
@@ -353,27 +407,53 @@ function renderPlayerSlot(slotPrefix, player, playerKey, isSelfSlot) {
     cardsEl.innerHTML = '';
 
     if (player) {
-        const labelSuffix = isSelfSlot ? ' (나)' : ' (상대)';
-        nameEl.textContent = `${player.name}${labelSuffix} · ${player.wins}승`;
+        const labelSuffix = isSelfSlot ? ' (나)' : '';
+        nameEl.textContent = `${player.name}${labelSuffix} · ${player.wins || 0}승`;
         scoreEl.textContent = calculateScore(player.hand);
         statusEl.textContent = player.stood
             ? 'STAND'
             : (gameState.turn === playerKey && !gameState.gameOver ? 'TURN' : '');
         player.hand.forEach(c => renderCard(c, cardsEl));
     } else {
-        nameEl.textContent = isSelfSlot ? '관전 중 (Player 1)' : '상대 대기 중...';
+        nameEl.textContent = '플레이어 대기 중...';
         scoreEl.textContent = '0';
         statusEl.textContent = '';
     }
 }
 
+function updateHostMatchSelectors() {
+    if (!isHost) return;
+
+    const allUsers = getAllParticipants();
+    const prevP1 = gameState.p1 ? gameState.p1.id : '';
+    const prevP2 = gameState.p2 ? gameState.p2.id : '';
+
+    selectP1.innerHTML = '';
+    selectP2.innerHTML = '';
+
+    allUsers.forEach(user => {
+        const opt1 = document.createElement('option');
+        opt1.value = user.id;
+        opt1.textContent = user.name;
+        if (user.id === prevP1) opt1.selected = true;
+        selectP1.appendChild(opt1);
+
+        const opt2 = document.createElement('option');
+        opt2.value = user.id;
+        opt2.textContent = user.name;
+        if (user.id === prevP2) opt2.selected = true;
+        selectP2.appendChild(opt2);
+    });
+}
+
 function renderState() {
-    const amIP2 = gameState.p2 && gameState.p2.id === myPeerId;
     const amIP1 = gameState.p1 && gameState.p1.id === myPeerId;
+    const amIP2 = gameState.p2 && gameState.p2.id === myPeerId;
 
     let myRoleText = '👀 관전 모드';
-    if (amIP1) myRoleText = '🎮 플레이어 1 (방장)';
-    else if (amIP2) myRoleText = '🎮 플레이어 2 (도전자)';
+    if (amIP1) myRoleText = '🎮 플레이어 1';
+    else if (amIP2) myRoleText = '🎮 플레이어 2';
+    if (isHost) myRoleText += ' (방장)';
     document.getElementById('my-role-badge').textContent = myRoleText;
 
     document.getElementById('spectator-count').textContent = gameState.spectators.length;
@@ -386,8 +466,6 @@ function renderState() {
             .join('');
     }
 
-    // 내가 Player 2면 내 카드를 아래(bottom), 상대(Player 1) 카드를 위(top)에 배치
-    // 내가 Player 1이거나 관전자면 Player 1을 아래(bottom), Player 2를 위(top)에 배치
     if (amIP2) {
         renderPlayerSlot('bottom', gameState.p2, 'p2', true);
         renderPlayerSlot('top', gameState.p1, 'p1', false);
@@ -408,12 +486,13 @@ function renderState() {
 
     if (isHost) {
         btnStart.classList.remove('hidden');
-        btnStart.disabled = !gameState.gameOver || !gameState.p2;
+        btnStart.disabled = !gameState.gameOver || !gameState.p1 || !gameState.p2;
 
-        if (gameState.spectators.length > 0 && gameState.gameOver) {
-            btnSwap.classList.remove('hidden');
+        if (gameState.gameOver && getAllParticipants().length >= 2) {
+            hostMatchPanel.classList.remove('hidden');
+            updateHostMatchSelectors();
         } else {
-            btnSwap.classList.add('hidden');
+            hostMatchPanel.classList.add('hidden');
         }
     }
 }
