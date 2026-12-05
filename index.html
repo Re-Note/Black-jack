@@ -5,11 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>1v1 Multiplayer Blackjack</title>
     <link rel="stylesheet" href="style.css">
-    <!-- 서버 없이 P2P 멀티플레이를 지원하는 PeerJS -->
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
-<!-- 1. 로비 화면 (방 만들기 / 참가하기) -->
+<!-- 1. 로비 화면 -->
 <div class="lobby-container" id="lobby-screen">
     <h1>BLACKJACK 1v1</h1>
     <p class="subtitle">친구와 실시간 1:1 대결 (최대 4인 관전 지원)</p>
@@ -32,7 +31,7 @@
     <p class="lobby-status" id="lobby-status"></p>
 </div>
 
-<!-- 2. 게임 테이블 화면 -->
+<!-- 2. 게임 테이블 화면 (상단 = 상대 / 하단 = 본인) -->
 <div class="table-container hidden" id="game-screen">
     <header class="game-header">
         <div class="room-info">
@@ -48,14 +47,14 @@
         <div class="spectator-list" id="spectator-list">없음</div>
     </div>
 
-    <!-- 상대방 (Player 2) 영역 -->
-    <section class="hand-area opponent-area">
+    <!-- 상단: 상대 영역 -->
+    <section class="hand-area top-area">
         <div class="role-info">
-            <h2 id="p2-name">대기 중...</h2>
-            <span class="score-badge" id="p2-score">0</span>
-            <span class="status-tag" id="p2-status"></span>
+            <h2 id="top-name">상대 대기 중...</h2>
+            <span class="score-badge" id="top-score">0</span>
+            <span class="status-tag" id="top-status"></span>
         </div>
-        <div class="cards-container" id="p2-cards"></div>
+        <div class="cards-container" id="top-cards"></div>
     </section>
 
     <!-- 중앙 안내 메시지 -->
@@ -63,13 +62,13 @@
         도전자가 입장하기를 기다리고 있습니다...
     </div>
 
-    <!-- 방장 (Player 1) 영역 -->
-    <section class="hand-area host-area">
-        <div class="cards-container" id="p1-cards"></div>
+    <!-- 하단: 본인 영역 -->
+    <section class="hand-area bottom-area">
+        <div class="cards-container" id="bottom-cards"></div>
         <div class="role-info">
-            <h2 id="p1-name">Player 1</h2>
-            <span class="score-badge" id="p1-score">0</span>
-            <span class="status-tag" id="p1-status"></span>
+            <h2 id="bottom-name">내 카드</h2>
+            <span class="score-badge" id="bottom-score">0</span>
+            <span class="status-tag" id="bottom-status"></span>
         </div>
     </section>
 
