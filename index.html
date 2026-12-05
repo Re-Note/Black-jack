@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Casual Blackjack</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="table-container">
+    <header class="game-header">
+        <h1>BLACKJACK</h1>
+        <div class="scoreboard">
+            <span>WIN: <strong id="win-count">0</strong></span>
+            <span>LOSE: <strong id="lose-count">0</strong></span>
+            <span>DRAW: <strong id="draw-count">0</strong></span>
+        </div>
+    </header>
+
+    <!-- 딜러 영역 -->
+    <section class="hand-area dealer-area">
+        <div class="role-info">
+            <h2>DEALER</h2>
+            <span class="score-badge" id="dealer-score">0</span>
+            <span class="status-tag" id="dealer-status"></span>
+        </div>
+        <div class="cards-container" id="dealer-cards"></div>
+    </section>
+
+    <!-- 중앙 안내 메시지 -->
+    <div class="message-banner" id="message-box">
+        게임을 시작하려면 [새 게임 시작]을 누르세요.
+    </div>
+
+    <!-- 플레이어 영역 -->
+    <section class="hand-area player-area">
+        <div class="cards-container" id="player-cards"></div>
+        <div class="role-info">
+            <h2>PLAYER</h2>
+            <span class="score-badge" id="player-score">0</span>
+            <span class="status-tag" id="player-status"></span>
+        </div>
+    </section>
+
+    <!-- 컨트롤 버튼 -->
+    <footer class="controls">
+        <button id="btn-hit" class="btn btn-action" disabled>HIT (카드 받기)</button>
+        <button id="btn-stand" class="btn btn-stand" disabled>STAND (멈추기)</button>
+        <button id="btn-start" class="btn btn-start">새 게임 시작</button>
+    </footer>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>
