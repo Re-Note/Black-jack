@@ -3,42 +3,73 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Casual Blackjack</title>
+    <title>1v1 Multiplayer Blackjack</title>
     <link rel="stylesheet" href="style.css">
+    <!-- 서버 없이 P2P 멀티플레이를 지원하는 PeerJS -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
-<div class="table-container">
-    <header class="game-header">
-        <h1>BLACKJACK</h1>
-        <div class="scoreboard">
-            <span>WIN: <strong id="win-count">0</strong></span>
-            <span>LOSE: <strong id="lose-count">0</strong></span>
-            <span>DRAW: <strong id="draw-count">0</strong></span>
+<!-- 1. 로비 화면 (방 만들기 / 참가하기) -->
+<div class="lobby-container" id="lobby-screen">
+    <h1>BLACKJACK 1v1</h1>
+    <p class="subtitle">친구와 실시간 1:1 대결 (최대 4인 관전 지원)</p>
+
+    <div class="input-group">
+        <label for="nickname-input">내 닉네임</label>
+        <input type="text" id="nickname-input" placeholder="닉네임 입력 (예: 리노트)" maxlength="10">
+    </div>
+
+    <div class="lobby-actions">
+        <button id="btn-create-room" class="btn btn-start">방 만들기 (호스트)</button>
+
+        <div class="divider">또는</div>
+
+        <div class="join-box">
+            <input type="text" id="room-id-input" placeholder="친구 방 코드 입력">
+            <button id="btn-join-room" class="btn btn-action">입장하기</button>
         </div>
+    </div>
+    <p class="lobby-status" id="lobby-status"></p>
+</div>
+
+<!-- 2. 게임 테이블 화면 -->
+<div class="table-container hidden" id="game-screen">
+    <header class="game-header">
+        <div class="room-info">
+            <span class="badge-room">방 코드: <strong id="display-room-id">-</strong></span>
+            <button id="btn-copy-code" class="btn-mini">복사</button>
+        </div>
+        <div class="role-badge" id="my-role-badge">역할 확인 중</div>
     </header>
 
-    <!-- 딜러 영역 -->
-    <section class="hand-area dealer-area">
+    <!-- 관전자 바 (최대 4명) -->
+    <div class="spectator-bar">
+        <span>👀 관전자 (<span id="spectator-count">0</span>/4):</span>
+        <div class="spectator-list" id="spectator-list">없음</div>
+    </div>
+
+    <!-- 상대방 (Player 2) 영역 -->
+    <section class="hand-area opponent-area">
         <div class="role-info">
-            <h2>DEALER</h2>
-            <span class="score-badge" id="dealer-score">0</span>
-            <span class="status-tag" id="dealer-status"></span>
+            <h2 id="p2-name">대기 중...</h2>
+            <span class="score-badge" id="p2-score">0</span>
+            <span class="status-tag" id="p2-status"></span>
         </div>
-        <div class="cards-container" id="dealer-cards"></div>
+        <div class="cards-container" id="p2-cards"></div>
     </section>
 
     <!-- 중앙 안내 메시지 -->
     <div class="message-banner" id="message-box">
-        게임을 시작하려면 [새 게임 시작]을 누르세요.
+        도전자가 입장하기를 기다리고 있습니다...
     </div>
 
-    <!-- 플레이어 영역 -->
-    <section class="hand-area player-area">
-        <div class="cards-container" id="player-cards"></div>
+    <!-- 방장 (Player 1) 영역 -->
+    <section class="hand-area host-area">
+        <div class="cards-container" id="p1-cards"></div>
         <div class="role-info">
-            <h2>PLAYER</h2>
-            <span class="score-badge" id="player-score">0</span>
-            <span class="status-tag" id="player-status"></span>
+            <h2 id="p1-name">Player 1</h2>
+            <span class="score-badge" id="p1-score">0</span>
+            <span class="status-tag" id="p1-status"></span>
         </div>
     </section>
 
@@ -46,7 +77,8 @@
     <footer class="controls">
         <button id="btn-hit" class="btn btn-action" disabled>HIT (카드 받기)</button>
         <button id="btn-stand" class="btn btn-stand" disabled>STAND (멈추기)</button>
-        <button id="btn-start" class="btn btn-start">새 게임 시작</button>
+        <button id="btn-start" class="btn btn-start hidden" disabled>새 게임 시작</button>
+        <button id="btn-swap" class="btn btn-swap hidden">관전자와 선수 교대</button>
     </footer>
 </div>
 
