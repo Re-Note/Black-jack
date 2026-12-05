@@ -14,17 +14,158 @@ let hostConn = null;
 let connections = {};
 let deck = [];
 let turnTimerInterval = null;
+let lastRenderedSecond = null;
+
+// Web Audio API 사운드 생성기 (외부 음원 파일 불필요)
+let audioCtx = null;
+function getAudioContext() {
+    if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+        }
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+}
+
+// 1. 시작할 때 카드 배치 소리
+function playDealSound() {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.08);
+
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.09);
+}
+
+// 2. 카드 받는 소리 (HIT)
+function playHitSound() {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(560, now + 0.07);
+
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.08);
+}
+
+// 3. 5초 이하 매 초 시계 소리
+function playTickSound() {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(880, now);
+    osc.frequency.exponentialRampToValueAtTime(440, now + 0.045);
+
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.055);
+}
+
+// 4. 승리 사운드
+function playWinSound() {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+    notes.forEach((freq, idx) => {
+        const now = ctx.currentTime + idx * 0.09;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.24);
+    });
+}
+
+// 5. 패배 사운드
+function playLoseSound() {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    const notes = [349.23, 311.13, 261.63]; // F4, Eb4, C4
+    notes.forEach((freq, idx) => {
+        const now = ctx.currentTime + idx * 0.13;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, now);
+
+        gain.gain.setValueAtTime(0.11, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.26);
+    });
+}
 
 let gameState = {
-    p1: null, // { id, name, hand: [], stood: false, wins: 0 }
-    p2: null, // { id, name, hand: [], stood: false, wins: 0 }
-    spectators: [], // [{ id, name, wins: 0 }]
-    turn: null, // 'p1' | 'p2'
+    p1: null,
+    p2: null,
+    spectators: [],
+    turn: null,
     gameOver: true,
-    turnDuration: 10, // 기본 10초
+    turnDuration: 10,
     timeLeft: 10,
+    soundEvent: null, // 'deal' | 'hit' | 'win' | 'lose' | null
+    soundSeq: 0,
     message: '도전자가 입장하기를 기다리고 있습니다...'
 };
+
+let lastHandledSoundSeq = 0;
+
+function triggerSoundEvent(eventName) {
+    gameState.soundEvent = eventName;
+    gameState.soundSeq = (gameState.soundSeq || 0) + 1;
+}
+
+function playLocalSoundByEvent(eventName) {
+    if (eventName === 'deal') playDealSound();
+    else if (eventName === 'hit') playHitSound();
+    else if (eventName === 'win') playWinSound();
+    else if (eventName === 'lose') playLoseSound();
+}
 
 const lobbyScreen = document.getElementById('lobby-screen');
 const gameScreen = document.getElementById('game-screen');
@@ -61,6 +202,7 @@ function createPeerInstance(customId = undefined) {
 
 // 1. 방 만들기 (Host)
 document.getElementById('btn-create-room').addEventListener('click', () => {
+    getAudioContext();
     myNickname = getNickname();
     const roomCode = generateRoomCode();
     lobbyStatus.textContent = '방을 생성하는 중...';
@@ -89,6 +231,7 @@ document.getElementById('btn-create-room').addEventListener('click', () => {
 
 // 2. 방 참가하기 (Guest / Spectator)
 document.getElementById('btn-join-room').addEventListener('click', () => {
+    getAudioContext();
     const targetRoomId = document.getElementById('room-id-input').value.trim().toUpperCase();
     if (!targetRoomId) {
         lobbyStatus.textContent = '방 코드를 입력해주세요.';
@@ -152,7 +295,6 @@ function getAllParticipants() {
     return list;
 }
 
-// [호스트 전용] 클라이언트 메시지 처리
 function handleHostReceiveData(conn, data) {
     const senderId = conn.peer;
 
@@ -188,7 +330,6 @@ function handleHostReceiveData(conn, data) {
     }
 }
 
-// [호스트 전용] 유저 퇴장 처리
 function handleParticipantLeave(peerId) {
     delete connections[peerId];
 
@@ -219,7 +360,6 @@ function broadcastState() {
     });
 }
 
-// [호스트 전용] 턴 타이머 제어
 function stopTurnTimer() {
     if (turnTimerInterval) {
         clearInterval(turnTimerInterval);
@@ -232,6 +372,10 @@ function startTurnTimer() {
     if (!isHost || gameState.gameOver || !gameState.turn) return;
 
     gameState.timeLeft = gameState.turnDuration;
+    lastRenderedSecond = gameState.timeLeft;
+    if (gameState.timeLeft <= 5) {
+        playTickSound();
+    }
     broadcastState();
 
     turnTimerInterval = setInterval(() => {
@@ -253,26 +397,50 @@ function startTurnTimer() {
     }, 1000);
 }
 
-// [호스트 전용] 시간 초과 시 현재 턴 유저 패배, 상대 승리
-function handleTimeoutWin(timedOutKey) {
-    const loser = gameState[timedOutKey];
-    const winnerKey = timedOutKey === 'p1' ? 'p2' : 'p1';
-    const winner = gameState[winnerKey];
-
+function finishGameWithResult(winnerKey, baseMessage) {
     gameState.gameOver = true;
     gameState.turn = null;
+    gameState.message = baseMessage;
 
-    if (winner) {
-        winner.wins = (winner.wins || 0) + 1;
-        gameState.message = `⏰ [${loser ? loser.name : '플레이어'}] 시간 초과! [${winner.name}] 승리!`;
+    const p1Id = gameState.p1 ? gameState.p1.id : null;
+    const p2Id = gameState.p2 ? gameState.p2.id : null;
+
+    if (winnerKey === 'p1' && gameState.p1) {
+        gameState.p1.wins = (gameState.p1.wins || 0) + 1;
+    } else if (winnerKey === 'p2' && gameState.p2) {
+        gameState.p2.wins = (gameState.p2.wins || 0) + 1;
+    }
+
+    // 호스트 기준 승패 소리 알림용 이벤트
+    if (winnerKey === 'p1') {
+        triggerSoundEvent(p1Id === myPeerId ? 'win' : (p2Id === myPeerId ? 'lose' : 'win'));
+    } else if (winnerKey === 'p2') {
+        triggerSoundEvent(p2Id === myPeerId ? 'win' : (p1Id === myPeerId ? 'lose' : 'win'));
     } else {
-        gameState.message = `⏰ 시간 초과로 게임이 종료되었습니다.`;
+        triggerSoundEvent('deal');
     }
 
     broadcastState();
 }
 
-// [호스트 전용] 타이머 제한시간 설정 적용
+function handleTimeoutWin(timedOutKey) {
+    const loser = gameState[timedOutKey];
+    const winnerKey = timedOutKey === 'p1' ? 'p2' : 'p1';
+    const winner = gameState[winnerKey];
+
+    if (winner) {
+        finishGameWithResult(
+            winnerKey,
+            `⏰ [${loser ? loser.name : '플레이어'}] 시간 초과! [${winner.name}] 승리!`
+        );
+    } else {
+        gameState.gameOver = true;
+        gameState.turn = null;
+        gameState.message = '⏰ 시간 초과로 게임이 종료되었습니다.';
+        broadcastState();
+    }
+}
+
 btnApplyTimer.addEventListener('click', () => {
     if (!isHost) return;
     const sec = parseInt(timerSettingInput.value, 10);
@@ -289,7 +457,6 @@ btnApplyTimer.addEventListener('click', () => {
     broadcastState();
 });
 
-// [호스트 전용] 대진표(선수) 변경 적용
 btnApplyMatch.addEventListener('click', () => {
     if (!isHost || !gameState.gameOver) return;
 
@@ -359,6 +526,7 @@ function calculateScore(hand) {
 
 // 새 게임 시작
 btnStart.addEventListener('click', () => {
+    getAudioContext();
     if (!isHost || !gameState.p1 || !gameState.p2) return;
 
     deck = createDeck();
@@ -372,12 +540,14 @@ btnStart.addEventListener('click', () => {
     gameState.turn = 'p1';
     gameState.timeLeft = gameState.turnDuration;
     gameState.message = `게임 시작! [${gameState.p1.name}]님의 차례입니다.`;
+    triggerSoundEvent('deal');
 
     broadcastState();
     startTurnTimer();
 });
 
 btnHit.addEventListener('click', () => {
+    getAudioContext();
     if (gameState.gameOver) return;
     if (isHost) {
         const activePlayer = gameState.turn === 'p1' ? gameState.p1 : gameState.p2;
@@ -390,6 +560,7 @@ btnHit.addEventListener('click', () => {
 });
 
 btnStand.addEventListener('click', () => {
+    getAudioContext();
     if (gameState.gameOver) return;
     if (isHost) {
         const activePlayer = gameState.turn === 'p1' ? gameState.p1 : gameState.p2;
@@ -401,7 +572,6 @@ btnStand.addEventListener('click', () => {
     }
 });
 
-// [호스트 전용] HIT 처리
 function processHit(playerKey) {
     stopTurnTimer();
     const player = gameState[playerKey];
@@ -409,28 +579,26 @@ function processHit(playerKey) {
     const opponent = gameState[opponentKey];
 
     player.hand.push(deck.pop());
+    triggerSoundEvent('hit');
     const score = calculateScore(player.hand);
 
     if (score > 21) {
-        gameState.gameOver = true;
-        gameState.turn = null;
-        opponent.wins = (opponent.wins || 0) + 1;
-        gameState.message = `💥 [${player.name}] ${score}점 초과 (BUST)! [${opponent.name}] 승리!`;
-        broadcastState();
+        finishGameWithResult(
+            opponentKey,
+            `💥 [${player.name}] ${score}점 초과 (BUST)! [${opponent.name}] 승리!`
+        );
         return;
     }
 
     advanceTurn(playerKey);
 }
 
-// [호스트 전용] STAND 처리
 function processStand(playerKey) {
     stopTurnTimer();
     gameState[playerKey].stood = true;
     advanceTurn(playerKey);
 }
 
-// [호스트 전용] 다음 턴 결정 및 승패 판정
 function advanceTurn(currentKey) {
     const p1 = gameState.p1;
     const p2 = gameState.p2;
@@ -439,19 +607,14 @@ function advanceTurn(currentKey) {
         stopTurnTimer();
         const s1 = calculateScore(p1.hand);
         const s2 = calculateScore(p2.hand);
-        gameState.gameOver = true;
-        gameState.turn = null;
 
         if (s1 > s2) {
-            p1.wins = (p1.wins || 0) + 1;
-            gameState.message = `⏹️ 양쪽 모두 STAND! [${p1.name}] 승리! (${s1} vs ${s2})`;
+            finishGameWithResult('p1', `⏹️ 양쪽 모두 STAND! [${p1.name}] 승리! (${s1} vs ${s2})`);
         } else if (s2 > s1) {
-            p2.wins = (p2.wins || 0) + 1;
-            gameState.message = `⏹️ 양쪽 모두 STAND! [${p2.name}] 승리! (${s2} vs ${s1})`;
+            finishGameWithResult('p2', `⏹️ 양쪽 모두 STAND! [${p2.name}] 승리! (${s2} vs ${s1})`);
         } else {
-            gameState.message = `⏹️ 양쪽 모두 STAND! 무승부! (${s1} vs ${s2})`;
+            finishGameWithResult(null, `⏹️ 양쪽 모두 STAND! 무승부! (${s1} vs ${s2})`);
         }
-        broadcastState();
         return;
     }
 
@@ -499,12 +662,10 @@ function renderPlayerSlot(slotPrefix, player, playerKey, isSelfSlot) {
         const prevCardCount = cardsEl.children.length;
         const nextHand = player.hand || [];
 
-        // 새 게임 시작 등으로 패가 초기화되거나 줄어든 경우에만 전체 다시 그리기
         if (nextHand.length < prevCardCount) {
             cardsEl.innerHTML = '';
             nextHand.forEach(c => renderCard(c, cardsEl, true));
         } else if (nextHand.length > prevCardCount) {
-            // 기존 카드는 유지하고 새로 뽑힌 카드만 애니메이션과 함께 추가
             for (let i = prevCardCount; i < nextHand.length; i++) {
                 renderCard(nextHand[i], cardsEl, true);
             }
@@ -546,18 +707,38 @@ function renderState() {
     const amIP1 = gameState.p1 && gameState.p1.id === myPeerId;
     const amIP2 = gameState.p2 && gameState.p2.id === myPeerId;
 
+    // 이벤트 사운드 재생 (내 기준 승/패 반영)
+    if (gameState.soundSeq && gameState.soundSeq !== lastHandledSoundSeq) {
+        lastHandledSoundSeq = gameState.soundSeq;
+        let ev = gameState.soundEvent;
+        if (ev === 'win' && amIP2) ev = 'win';
+        else if (ev === 'lose' && amIP2) ev = 'win';
+        // 호스트(p1) 기준 win/lose를 p2가 반대로 듣지 않도록 보정
+        if (!isHost && (gameState.soundEvent === 'win' || gameState.soundEvent === 'lose')) {
+            if (amIP1) ev = gameState.soundEvent;
+            else if (amIP2) ev = gameState.soundEvent === 'win' ? 'lose' : 'win';
+        }
+        playLocalSoundByEvent(ev);
+    }
+
     let myRoleText = '👀 관전 모드';
     if (amIP1) myRoleText = '🎮 플레이어 1';
     else if (amIP2) myRoleText = '🎮 플레이어 2';
     if (isHost) myRoleText += ' (방장)';
     document.getElementById('my-role-badge').textContent = myRoleText;
 
-    // 타이머 표시 업데이트
+    // 타이머 표시 및 5초 이하 매초 시계 소리
     const timerDisplay = document.getElementById('timer-display');
     const timerBadge = document.getElementById('timer-badge');
     const leftSec = gameState.timeLeft ?? gameState.turnDuration ?? 10;
     timerDisplay.textContent = leftSec;
-    if (!gameState.gameOver && leftSec <= 3) {
+
+    if (!gameState.gameOver && leftSec > 0 && leftSec <= 5 && leftSec !== lastRenderedSecond) {
+        playTickSound();
+    }
+    lastRenderedSecond = leftSec;
+
+    if (!gameState.gameOver && leftSec <= 5) {
         timerBadge.classList.add('urgent');
     } else {
         timerBadge.classList.remove('urgent');
