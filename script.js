@@ -13,6 +13,7 @@ let myNickname = '';
 let hostConn = null;
 let connections = {};
 let deck = [];
+let turnTimerInterval = null;
 
 let gameState = {
     p1: null, // { id, name, hand: [], stood: false, wins: 0 }
@@ -20,6 +21,8 @@ let gameState = {
     spectators: [], // [{ id, name, wins: 0 }]
     turn: null, // 'p1' | 'p2'
     gameOver: true,
+    turnDuration: 10, // 기본 10초
+    timeLeft: 10,
     message: '도전자가 입장하기를 기다리고 있습니다...'
 };
 
@@ -34,6 +37,8 @@ const hostMatchPanel = document.getElementById('host-match-panel');
 const selectP1 = document.getElementById('select-p1');
 const selectP2 = document.getElementById('select-p2');
 const btnApplyMatch = document.getElementById('btn-apply-match');
+const timerSettingInput = document.getElementById('timer-setting-input');
+const btnApplyTimer = document.getElementById('btn-apply-timer');
 
 function generateRoomCode() {
     return Math.random().toString(36).substring(2, 8).toUpperCase();
@@ -188,11 +193,13 @@ function handleParticipantLeave(peerId) {
     delete connections[peerId];
 
     if (gameState.p1 && gameState.p1.id === peerId) {
+        stopTurnTimer();
         gameState.p1 = null;
         gameState.gameOver = true;
         gameState.turn = null;
         gameState.message = 'Player 1이 퇴장했습니다. 방장이 대진을 다시 설정해주세요.';
     } else if (gameState.p2 && gameState.p2.id === peerId) {
+        stopTurnTimer();
         gameState.p2 = null;
         gameState.gameOver = true;
         gameState.turn = null;
@@ -211,6 +218,76 @@ function broadcastState() {
         }
     });
 }
+
+// [호스트 전용] 턴 타이머 제어
+function stopTurnTimer() {
+    if (turnTimerInterval) {
+        clearInterval(turnTimerInterval);
+        turnTimerInterval = null;
+    }
+}
+
+function startTurnTimer() {
+    stopTurnTimer();
+    if (!isHost || gameState.gameOver || !gameState.turn) return;
+
+    gameState.timeLeft = gameState.turnDuration;
+    broadcastState();
+
+    turnTimerInterval = setInterval(() => {
+        if (gameState.gameOver || !gameState.turn) {
+            stopTurnTimer();
+            return;
+        }
+
+        gameState.timeLeft -= 1;
+
+        if (gameState.timeLeft <= 0) {
+            gameState.timeLeft = 0;
+            stopTurnTimer();
+            handleTimeoutWin(gameState.turn);
+            return;
+        }
+
+        broadcastState();
+    }, 1000);
+}
+
+// [호스트 전용] 시간 초과 시 현재 턴 유저 패배, 상대 승리
+function handleTimeoutWin(timedOutKey) {
+    const loser = gameState[timedOutKey];
+    const winnerKey = timedOutKey === 'p1' ? 'p2' : 'p1';
+    const winner = gameState[winnerKey];
+
+    gameState.gameOver = true;
+    gameState.turn = null;
+
+    if (winner) {
+        winner.wins = (winner.wins || 0) + 1;
+        gameState.message = `⏰ [${loser ? loser.name : '플레이어'}] 시간 초과! [${winner.name}] 승리!`;
+    } else {
+        gameState.message = `⏰ 시간 초과로 게임이 종료되었습니다.`;
+    }
+
+    broadcastState();
+}
+
+// [호스트 전용] 타이머 제한시간 설정 적용
+btnApplyTimer.addEventListener('click', () => {
+    if (!isHost) return;
+    const sec = parseInt(timerSettingInput.value, 10);
+    if (isNaN(sec) || sec < 3 || sec > 120) {
+        alert('제한시간은 3초에서 120초 사이로 입력해주세요.');
+        return;
+    }
+
+    gameState.turnDuration = sec;
+    if (gameState.gameOver) {
+        gameState.timeLeft = sec;
+    }
+    gameState.message = `턴 제한시간이 ${sec}초로 설정되었습니다.`;
+    broadcastState();
+});
 
 // [호스트 전용] 대진표(선수) 변경 적용
 btnApplyMatch.addEventListener('click', () => {
@@ -254,7 +331,6 @@ function createDeck() {
     return newDeck;
 }
 
-// 점수 계산: A는 11로 시작하되 21 초과 시 11 -> 1로만 보정하고, A가 없거나 1로 줄여도 21 초과면 초과 점수 그대로 유지
 function calculateScore(hand) {
     if (!Array.isArray(hand) || hand.length === 0) return 0;
 
@@ -281,7 +357,7 @@ function calculateScore(hand) {
     return total;
 }
 
-// 새 게임 시작 (각 1장씩 배분 후 p1부터 번갈아 진행)
+// 새 게임 시작
 btnStart.addEventListener('click', () => {
     if (!isHost || !gameState.p1 || !gameState.p2) return;
 
@@ -294,9 +370,11 @@ btnStart.addEventListener('click', () => {
 
     gameState.gameOver = false;
     gameState.turn = 'p1';
+    gameState.timeLeft = gameState.turnDuration;
     gameState.message = `게임 시작! [${gameState.p1.name}]님의 차례입니다.`;
 
     broadcastState();
+    startTurnTimer();
 });
 
 btnHit.addEventListener('click', () => {
@@ -325,6 +403,7 @@ btnStand.addEventListener('click', () => {
 
 // [호스트 전용] HIT 처리
 function processHit(playerKey) {
+    stopTurnTimer();
     const player = gameState[playerKey];
     const opponentKey = playerKey === 'p1' ? 'p2' : 'p1';
     const opponent = gameState[opponentKey];
@@ -332,7 +411,6 @@ function processHit(playerKey) {
     player.hand.push(deck.pop());
     const score = calculateScore(player.hand);
 
-    // 21 초과 시 즉시 게임 종료(BUST)
     if (score > 21) {
         gameState.gameOver = true;
         gameState.turn = null;
@@ -347,16 +425,18 @@ function processHit(playerKey) {
 
 // [호스트 전용] STAND 처리
 function processStand(playerKey) {
+    stopTurnTimer();
     gameState[playerKey].stood = true;
     advanceTurn(playerKey);
 }
 
-// [호스트 전용] 턴 진행 및 종료 판정 (두 플레이어 모두 STAND 시 멈춤 및 승패 확정)
+// [호스트 전용] 다음 턴 결정 및 승패 판정
 function advanceTurn(currentKey) {
     const p1 = gameState.p1;
     const p2 = gameState.p2;
 
     if (p1.stood && p2.stood) {
+        stopTurnTimer();
         const s1 = calculateScore(p1.hand);
         const s2 = calculateScore(p2.hand);
         gameState.gameOver = true;
@@ -385,11 +465,15 @@ function advanceTurn(currentKey) {
     const activePlayer = gameState[gameState.turn];
     gameState.message = `[${activePlayer.name}]님의 차례입니다. (HIT 또는 STAND)`;
     broadcastState();
+    startTurnTimer();
 }
 
-function renderCard(card, container) {
+function renderCard(card, container, animate = true) {
     const cardEl = document.createElement('div');
     cardEl.className = `card ${card.color}`;
+    if (!animate) {
+        cardEl.style.animation = 'none';
+    }
     cardEl.innerHTML = `
         <div class="card-top">${card.value}<br>${card.suit}</div>
         <div class="card-center">${card.suit}</div>
@@ -404,8 +488,6 @@ function renderPlayerSlot(slotPrefix, player, playerKey, isSelfSlot) {
     const statusEl = document.getElementById(`${slotPrefix}-status`);
     const cardsEl = document.getElementById(`${slotPrefix}-cards`);
 
-    cardsEl.innerHTML = '';
-
     if (player) {
         const labelSuffix = isSelfSlot ? ' (나)' : '';
         nameEl.textContent = `${player.name}${labelSuffix} · ${player.wins || 0}승`;
@@ -413,8 +495,22 @@ function renderPlayerSlot(slotPrefix, player, playerKey, isSelfSlot) {
         statusEl.textContent = player.stood
             ? 'STAND'
             : (gameState.turn === playerKey && !gameState.gameOver ? 'TURN' : '');
-        player.hand.forEach(c => renderCard(c, cardsEl));
+
+        const prevCardCount = cardsEl.children.length;
+        const nextHand = player.hand || [];
+
+        // 새 게임 시작 등으로 패가 초기화되거나 줄어든 경우에만 전체 다시 그리기
+        if (nextHand.length < prevCardCount) {
+            cardsEl.innerHTML = '';
+            nextHand.forEach(c => renderCard(c, cardsEl, true));
+        } else if (nextHand.length > prevCardCount) {
+            // 기존 카드는 유지하고 새로 뽑힌 카드만 애니메이션과 함께 추가
+            for (let i = prevCardCount; i < nextHand.length; i++) {
+                renderCard(nextHand[i], cardsEl, true);
+            }
+        }
     } else {
+        cardsEl.innerHTML = '';
         nameEl.textContent = '플레이어 대기 중...';
         scoreEl.textContent = '0';
         statusEl.textContent = '';
@@ -455,6 +551,17 @@ function renderState() {
     else if (amIP2) myRoleText = '🎮 플레이어 2';
     if (isHost) myRoleText += ' (방장)';
     document.getElementById('my-role-badge').textContent = myRoleText;
+
+    // 타이머 표시 업데이트
+    const timerDisplay = document.getElementById('timer-display');
+    const timerBadge = document.getElementById('timer-badge');
+    const leftSec = gameState.timeLeft ?? gameState.turnDuration ?? 10;
+    timerDisplay.textContent = leftSec;
+    if (!gameState.gameOver && leftSec <= 3) {
+        timerBadge.classList.add('urgent');
+    } else {
+        timerBadge.classList.remove('urgent');
+    }
 
     document.getElementById('spectator-count').textContent = gameState.spectators.length;
     const specListEl = document.getElementById('spectator-list');

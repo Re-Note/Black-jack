@@ -38,6 +38,7 @@
             <span class="badge-room">방 코드: <strong id="display-room-id">-</strong></span>
             <button id="btn-copy-code" class="btn-mini">복사</button>
         </div>
+        <div class="timer-badge" id="timer-badge">⏱️ <strong id="timer-display">10</strong>초</div>
         <div class="role-badge" id="my-role-badge">역할 확인 중</div>
     </header>
 
@@ -72,13 +73,20 @@
         </div>
     </section>
 
-    <!-- 방장 전용 대진표(매칭) 설정 바 -->
+    <!-- 방장 전용 대진표 & 타이머 설정 바 -->
     <div class="host-match-panel hidden" id="host-match-panel">
-        <span class="panel-title">👑 대진 설정:</span>
-        <select id="select-p1" class="match-select"></select>
-        <span>VS</span>
-        <select id="select-p2" class="match-select"></select>
-        <button id="btn-apply-match" class="btn-mini">선수 적용</button>
+        <div class="host-row">
+            <span class="panel-title">👑 대진 설정:</span>
+            <select id="select-p1" class="match-select"></select>
+            <span>VS</span>
+            <select id="select-p2" class="match-select"></select>
+            <button id="btn-apply-match" class="btn-mini">선수 적용</button>
+        </div>
+        <div class="host-row">
+            <span class="panel-title">⏱️ 턴 제한시간(초):</span>
+            <input type="number" id="timer-setting-input" class="timer-input" min="3" max="120" value="10">
+            <button id="btn-apply-timer" class="btn-mini">시간 적용</button>
+        </div>
     </div>
 
     <!-- 컨트롤 버튼 -->

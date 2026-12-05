@@ -332,3 +332,44 @@ input:focus {
 .btn-action { background: #2b8a3e; color: #fff; }
 .btn-stand { background: #c92a2a; color: #fff; }
 .btn-start { background: linear-gradient(135deg, #e6c67c, #b58d3d); color: #141414; }
+
+.timer-badge {
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid #ffd166;
+    color: #ffd166;
+    padding: 5px 14px;
+    border-radius: 20px;
+    font-size: 0.9rem;
+    font-weight: 700;
+}
+
+.timer-badge.urgent {
+    border-color: #ff4d4f;
+    color: #ff6b6b;
+    animation: pulseUrgent 0.6s infinite alternate;
+}
+
+@keyframes pulseUrgent {
+    from { transform: scale(1); }
+    to { transform: scale(1.05); }
+}
+
+.host-match-panel {
+    flex-direction: column;
+    gap: 10px;
+}
+
+.host-row {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.timer-input {
+    width: 72px;
+    padding: 5px 8px;
+    font-size: 0.85rem;
+    text-align: center;
+}
