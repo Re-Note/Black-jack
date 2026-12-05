@@ -590,6 +590,10 @@ function processHit(playerKey) {
         return;
     }
 
+    if (score === 21) {
+        player.stood = true;
+    }
+
     advanceTurn(playerKey);
 }
 
